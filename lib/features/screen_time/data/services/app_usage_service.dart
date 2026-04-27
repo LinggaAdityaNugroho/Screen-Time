@@ -2,17 +2,14 @@ import 'package:app_usage/app_usage.dart';
 
 class AppUsageService {
   Future<List<AppUsageInfo>> getUsage() async {
+    final now = DateTime.now();
+
+    final startOfDay = DateTime(now.year, now.month, now.day);
+
     try {
-      final now = DateTime.now();
+      final info = await AppUsage().getAppUsage(startOfDay, now);
 
-      final data = await AppUsage().getAppUsage(
-        now.subtract(const Duration(days: 1)),
-        now,
-      );
-
-      return data.where((app) {
-        return app.usage.inMinutes > 1;
-      }).toList();
+      return info;
     } catch (e) {
       return [];
     }

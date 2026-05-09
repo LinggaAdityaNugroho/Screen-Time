@@ -1,269 +1,279 @@
+// home_page.dart
+
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:fl_chart/fl_chart.dart';
 import 'package:intl/intl.dart';
-import '../providers/usage_provider.dart';
-import '../organisms/usage_list.dart';
 
-class HomePage extends StatefulWidget {
+import '../../data/services/permission_service.dart';
+
+import '../providers/providers.dart';
+import '../widgets/app_tile.dart';
+import '../widgets/summary_card.dart';
+import '../widgets/weekly_chart.dart';
+import '../../data/services/notification_service.dart';
+import '../../data/services/usage_service.dart';
+
+class HomePage extends ConsumerStatefulWidget {
   const HomePage({super.key});
+
   @override
-  State<HomePage> createState() => _HomePageState();
+  ConsumerState<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
-  List<String> _getWeekLabels() {
-    return ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+class _HomePageState extends ConsumerState<HomePage> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+
+    Future.microtask(() async {
+      final granted = await checkUsagePermission();
+
+      if (!granted) return;
+
+      await _sync();
+    });
+
+    _timer = Timer.periodic(const Duration(minutes: 5), (_) async {
+      if (!mounted) return;
+
+      await _sync();
+    });
+  }
+
+  Future<void> _sync() async {
+    if (!mounted) return;
+
+    /// 🔥 AMBIL DATA DEVICE
+    final apps = await ref.read(usageListProvider.future);
+
+    if (!mounted) return;
+
+    /// 🔥 SYNC KE FIREBASE
+    await ref.read(firebaseServiceProvider).syncUsage(apps);
+
+    if (!mounted) return;
+
+    /// 🔥 REFRESH FIREBASE DATA
+    ref.invalidate(todayAppsProvider);
+    ref.invalidate(weeklyUsageProvider);
+  }
+
+  Future<void> _selectDate(BuildContext context) async {
+    final selectedDate = ref.read(selectedDateProvider);
+
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: selectedDate,
+      firstDate: DateTime(2025),
+      lastDate: DateTime.now(),
+      builder: (context, child) {
+        return Theme(
+          data: ThemeData.dark().copyWith(
+            colorScheme: const ColorScheme.dark(
+              primary: Color(0xFF818CF8),
+              surface: Color(0xFF1E293B),
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+
+    if (picked != null) {
+      ref.read(selectedDateProvider.notifier).state = picked;
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final labels = _getWeekLabels();
+    final appsAsync = ref.watch(todayAppsProvider);
+
+    final weeklyAsync = ref.watch(weeklyUsageProvider);
+
+    final selectedDate = ref.watch(selectedDateProvider);
 
     return Scaffold(
-      backgroundColor: const Color(0xFF111319),
+      backgroundColor: const Color(0xFF0F172A),
+
       appBar: AppBar(
-        title: const Text(
-          "Statistics",
-          style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
-        ),
         backgroundColor: Colors.transparent,
         elevation: 0,
+        automaticallyImplyLeading: false,
+
+        title: const Text(
+          'Statistics',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
       ),
-      body: Consumer(
-        builder: (context, ref, _) {
-          final usageAsync = ref.watch(usageListProvider);
-          final weeklyAsync = ref.watch(weeklyUsageProvider);
-          return RefreshIndicator(
-            color: const Color(0xFF818CF8),
-            backgroundColor: const Color(0xFF1E212A),
-            onRefresh: () async => {
-              ref.invalidate(usageListProvider),
-              ref.invalidate(weeklyUsageProvider),
-            },
-            child: usageAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(child: Text("Error: $e")),
-              data: (apps) {
-                double totalMinToday = apps.fold(
-                  0.0,
-                  (sum, item) => sum + item.usage.inMinutes,
-                );
 
-                return SingleChildScrollView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+      body: RefreshIndicator(
+        onRefresh: _sync,
+
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(16),
+
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+
+            children: [
+              /// 🔥 SUMMARY
+              appsAsync.when(
+                data: (list) {
+                  int total = 0;
+
+                  for (final app in list) {
+                    total += app.totalMinutes;
+                  }
+
+                  return SummaryCard(totalMinutes: total);
+                },
+
+                loading: () => const SummaryCard(totalMinutes: 0),
+
+                error: (_, __) => const SummaryCard(totalMinutes: 0),
+              ),
+
+              const SizedBox(height: 30),
+
+              InkWell(
+                onTap: () => _selectDate(context),
+
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1E293B),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+
                     children: [
-                      _buildTypeTab(),
-                      const SizedBox(height: 20),
-                      _buildSummaryCard(
-                        Duration(minutes: totalMinToday.toInt()),
+                      const Icon(
+                        Icons.calendar_month,
+                        color: Color(0xFF818CF8),
                       ),
-                      const SizedBox(height: 30),
 
-                      weeklyAsync.when(
-                        data: (weeklyData) => _buildChart(weeklyData, labels),
-                        loading: () => const SizedBox(
-                          height: 220,
-                          child: Center(child: CircularProgressIndicator()),
+                      const SizedBox(width: 10),
+
+                      Text(
+                        DateFormat('EEEE, d MMM yyyy').format(selectedDate),
+
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
                         ),
-                        error: (e, _) => Text("Gagal memuat grafik: $e"),
                       ),
-
-                      const SizedBox(height: 30),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          const Text(
-                            "Most used apps",
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                            ),
-                          ),
-                          Text(
-                            DateFormat(' d MMMM yyyy').format(DateTime.now()),
-                          ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 16),
-                      const UsageList(),
                     ],
                   ),
-                );
-              },
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildTypeTab() {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1E212A),
-        borderRadius: BorderRadius.circular(12),
-      ),
-    );
-  }
-
-  Widget _buildSummaryCard(Duration total) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.phone_android_rounded,
-            color: Color(0xFF2DD4BF),
-            size: 32,
-          ),
-          const SizedBox(width: 16),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                "Screen time",
-                style: TextStyle(color: Colors.white54, fontSize: 13),
+                ),
               ),
-              const SizedBox(height: 4),
-              Text(
-                "${total.inHours}h ${total.inMinutes % 60}m",
-                style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
+
+              const SizedBox(height: 30),
+
+              /// 🔥 WEEKLY CHART
+              const Text(
+                'Weekly Activity',
+                style: TextStyle(
                   color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+
+              const SizedBox(height: 16),
+
+              weeklyAsync.when(
+                data: (data) {
+                  return WeeklyChart(data: data);
+                },
+
+                loading: () => const SizedBox(
+                  height: 220,
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+
+                error: (e, _) =>
+                    Text('$e', style: const TextStyle(color: Colors.redAccent)),
+              ),
+
+              const SizedBox(height: 30),
+
+              /// 🔥 APPS TITLE
+              Text(
+                selectedDate.day == DateTime.now().day
+                    ? 'Apps Used Today'
+                    : 'Apps Used on ${DateFormat('d MMM').format(selectedDate)}',
+
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+
+              const SizedBox(height: 16),
+
+              /// 🔥 APPS LIST
+              appsAsync.when(
+                data: (list) {
+                  if (list.isEmpty) {
+                    return const Padding(
+                      padding: EdgeInsets.all(30),
+
+                      child: Center(
+                        child: Text(
+                          'No usage data',
+                          style: TextStyle(color: Colors.white54),
+                        ),
+                      ),
+                    );
+                  }
+
+                  return ListView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: list.length,
+
+                    itemBuilder: (context, index) {
+                      final app = list[index];
+
+                      return AppTile(app: app);
+                    },
+                  );
+                },
+
+                loading: () => const Padding(
+                  padding: EdgeInsets.all(40),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+
+                error: (e, _) => Padding(
+                  padding: const EdgeInsets.all(20),
+
+                  child: Text(
+                    '$e',
+                    style: const TextStyle(color: Colors.redAccent),
+                  ),
                 ),
               ),
             ],
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildChart(List<double> data, List<String> labels) {
-    final maxVal = data.isEmpty ? 0.0 : data.reduce((a, b) => a > b ? a : b);
-    final maxY = ((maxVal / 60).ceil() * 60).toDouble();
-
-    return SizedBox(
-      height: 220,
-      child: BarChart(
-        BarChartData(
-          maxY: maxY > 0 ? maxY : 120,
-          barTouchData: BarTouchData(
-            touchTooltipData: BarTouchTooltipData(
-              getTooltipColor: (_) => const Color(0xFF1E293B),
-              getTooltipItem: (group, groupIndex, rod, rodIndex) {
-                final double totalMinute = rod.toY;
-
-                final int hours = totalMinute ~/ 60;
-                final int minutes = (totalMinute % 60).toInt();
-
-                return BarTooltipItem(
-                  "",
-                  const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                  ),
-                  children: [
-                    TextSpan(
-                      text: hours > 0 ? "${hours}j ${minutes}m" : "${minutes}m",
-                      style: const TextStyle(
-                        color: Color(0xFF818CF8),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-          ),
-          titlesData: FlTitlesData(
-            topTitles: const AxisTitles(
-              sideTitles: SideTitles(showTitles: false),
-            ),
-            leftTitles: const AxisTitles(
-              sideTitles: SideTitles(showTitles: false),
-            ),
-            rightTitles: AxisTitles(
-              sideTitles: SideTitles(
-                showTitles: true,
-                reservedSize: 35,
-                getTitlesWidget: (v, m) {
-                  if (v % 60 == 0)
-                    return Text(
-                      "${(v / 60).toInt()}h",
-                      style: const TextStyle(
-                        color: Colors.white54,
-                        fontSize: 12,
-                      ),
-                    );
-                  return const SizedBox();
-                },
-              ),
-            ),
-            bottomTitles: AxisTitles(
-              sideTitles: SideTitles(
-                showTitles: true,
-                getTitlesWidget: (v, m) {
-                  int idx = v.toInt();
-                  if (idx < labels.length)
-                    return SideTitleWidget(
-                      meta: m,
-                      child: Text(
-                        labels[idx],
-                        style: const TextStyle(
-                          color: Colors.white54,
-                          fontSize: 12,
-                        ),
-                      ),
-                    );
-                  return const SizedBox();
-                },
-              ),
-            ),
-          ),
-          gridData: FlGridData(
-            show: true,
-            drawVerticalLine: false,
-            horizontalInterval: 60,
-            getDrawingHorizontalLine: (v) => FlLine(
-              color: Colors.white10,
-              strokeWidth: 1,
-              dashArray: [5, 5],
-            ),
-          ),
-          borderData: FlBorderData(show: false),
-          barGroups: data
-              .asMap()
-              .entries
-              .map(
-                (e) => BarChartGroupData(
-                  x: e.key,
-                  barRods: [
-                    BarChartRodData(
-                      toY: e.value,
-                      width: 16,
-                      borderRadius: BorderRadius.circular(20),
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF818CF8), Color(0xFFC7D2FE)],
-                        begin: Alignment.bottomCenter,
-                        end: Alignment.topCenter,
-                      ),
-                    ),
-                  ],
-                ),
-              )
-              .toList(),
         ),
       ),
     );

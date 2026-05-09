@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "751360451338",
+    "project_id": "screen-time-app-123",
+    "storage_bucket": "screen-time-app-123.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:751360451338:android:571bfcccf234e7028e10f3",
+        "android_client_info": {
+          "package_name": "com.example.screen_time"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBo57f_PSEvEKQaFi3tH0SzfGSkYRdDVr8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

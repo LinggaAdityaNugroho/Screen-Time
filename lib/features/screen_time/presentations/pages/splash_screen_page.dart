@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
-import './main_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:lottie/lottie.dart';
 
 class SplashScreenPage extends StatefulWidget {
   const SplashScreenPage({super.key});
@@ -12,18 +14,28 @@ class _SplashPageState extends State<SplashScreenPage> {
   @override
   void initState() {
     super.initState();
-    _navigateToHome();
+    _checkStatus();
   }
 
-  _navigateToHome() async {
-    await Future.delayed(const Duration(seconds: 3));
+  Future<void> _checkStatus() async {
+    await Future.delayed(const Duration(seconds: 2));
+
+    final prefs = await SharedPreferences.getInstance();
+    final bool isFirstTime = prefs.getBool('isFirstTime') ?? true;
 
     if (!mounted) return;
 
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (context) => const MainScreen()),
-    );
+    if (isFirstTime) {
+      Navigator.pushReplacementNamed(context, '/onboarding');
+    } else {
+      var status = await Permission.notification.status;
+
+      if (status.isGranted) {
+        Navigator.pushReplacementNamed(context, '/main');
+      } else {
+        Navigator.pushReplacementNamed(context, '/permission');
+      }
+    }
   }
 
   @override
@@ -34,18 +46,7 @@ class _SplashPageState extends State<SplashScreenPage> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: const Color(0xFF818CF8).withOpacity(0.1),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.bar_chart_rounded,
-                size: 80,
-                color: Color(0xFF818CF8),
-              ),
-            ),
+            Lottie.asset('assets/splash.json', width: 400, repeat: true),
             const SizedBox(height: 24),
             const Text(
               "SCREEN TIME",

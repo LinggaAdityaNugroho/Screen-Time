@@ -1,18 +1,10 @@
-import 'package:app_usage/app_usage.dart';
+import 'package:usage_stats/usage_stats.dart';
 
-class PermissionService {
-  Future<bool> hasUsagePermission() async {
-    try {
-      final now = DateTime.now();
-
-      await AppUsage().getAppUsage(
-        now.subtract(const Duration(minutes: 1)),
-        now,
-      );
-
-      return true;
-    } catch (e) {
-      return false;
-    }
+Future<bool> checkUsagePermission() async {
+  bool granted = await UsageStats.checkUsagePermission() ?? false;
+  if (!granted) {
+    await UsageStats.grantUsagePermission();
+    return false;
   }
+  return true;
 }
